@@ -2,6 +2,7 @@
 
 import json
 import sys
+import uuid
 from pathlib import Path
 
 from contextlib import asynccontextmanager
@@ -58,7 +59,7 @@ app.add_middleware(
 @app.post("/chat")
 async def chat(req: ChatRequest, authorization: str | None = Header(None)):
     user_id = await verify_token(authorization)
-    thread_id = req.session_id or user_id
+    thread_id = req.session_id or str(uuid.uuid4())
 
     initial_state = {
         "session_id": thread_id,
@@ -71,18 +72,21 @@ async def chat(req: ChatRequest, authorization: str | None = Header(None)):
     config = {"configurable": {"thread_id": thread_id}}
 
     async def event_generator():
-        async for event in compiled_graph.astream(
-            initial_state,
-            config=config,
-            stream_mode="updates",
-        ):
-            # event 格式: {node_name: state_update}
-            for node_name, update in event.items():
-                if "messages" in update:
-                    for msg in update["messages"]:
-                        content = msg.content if hasattr(msg, "content") else str(msg)
-                        if content:
-                            yield {"data": content}
+        try:
+            async for event in compiled_graph.astream(
+                initial_state,
+                config=config,
+                stream_mode="updates",
+            ):
+                # event 格式: {node_name: state_update}
+                for node_name, update in event.items():
+                    if "messages" in update:
+                        for msg in update["messages"]:
+                            content = msg.content if hasattr(msg, "content") else str(msg)
+                            if content:
+                                yield {"data": content}
+        except Exception as e:
+            yield {"event": "error", "data": str(e)}
 
         # 检查是否有 interrupt（确认草稿等待中）
         state = compiled_graph.get_state(config)
@@ -108,17 +112,20 @@ async def confirm(req: ConfirmRequest):
     }
 
     async def event_generator():
-        async for event in compiled_graph.astream(
-            Command(resume=resume_data),
-            config=config,
-            stream_mode="updates",
-        ):
-            for node_name, update in event.items():
-                if "messages" in update:
-                    for msg in update["messages"]:
-                        content = msg.content if hasattr(msg, "content") else str(msg)
-                        if content:
-                            yield {"data": content}
+        try:
+            async for event in compiled_graph.astream(
+                Command(resume=resume_data),
+                config=config,
+                stream_mode="updates",
+            ):
+                for node_name, update in event.items():
+                    if "messages" in update:
+                        for msg in update["messages"]:
+                            content = msg.content if hasattr(msg, "content") else str(msg)
+                            if content:
+                                yield {"data": content}
+        except Exception as e:
+            yield {"event": "error", "data": str(e)}
 
     return EventSourceResponse(event_generator())
 

@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     llm_model: str = "deepseek-v4-flash"
 
     # 多模态 LLM（图片分析，可选，未配置时走 Mock）
-    vision_api_key: str = "sk-clpacwmzh6qadq1abwfh97smxmvuoh9f2f47jkfk2afenlfg"
+    vision_api_key: str = ""
     vision_base_url: str = "https://api.xiaomimimo.com/v1"
     vision_model: str = "mimo-v2.5"
 

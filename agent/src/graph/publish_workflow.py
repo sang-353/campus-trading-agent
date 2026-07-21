@@ -54,7 +54,7 @@ async def search_reference_node(state: AgentState) -> dict:
     # 提取所有用户消息，拼成完整描述
     user_msg = _get_user_messages(state)
 
-    categories = await get_categories.ainvoke()
+    categories = await get_categories.ainvoke({})
     similar = await search_similar_goods.ainvoke({"keyword": user_msg[:80]})
 
     prev = state.get("publish_analysis") or {}
@@ -90,6 +90,7 @@ def generate_draft_node(state: AgentState) -> dict:
     try:
         draft = json.loads(content)
     except json.JSONDecodeError:
+        print("JSON 解析失败，返回空草稿。内容：", content)
         draft = {
             "name": "", "desc": "", "remark": "", "price": 0,
             "category_name": "", "exchange_addr": "校内", "purpose": "",
