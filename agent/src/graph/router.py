@@ -2,6 +2,9 @@
 from langchain_core.messages import SystemMessage, HumanMessage
 from src.graph.state import AgentState
 from src.graph.llm import get_llm
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 ROUTER_PROMPT = """你是校园淘淘平台的意图路由器。根据用户消息输出意图标签（只输出一个词）：
@@ -30,12 +33,15 @@ def route_intent(state: AgentState) -> dict:
     intent = resp.content.strip().lower()
 
     valid = {"publish", "search", "assist", "chat"}
-    return {"intent": intent if intent in valid else "chat"}
+    result = intent if intent in valid else "chat"
+    logger.info("意图路由: %s → %s", msg[:50], result)
+    return {"intent": result}
 
 
 def select_workflow(state: AgentState) -> str:
     """根据 intent 路由到对应 Workflow。"""
     intent = state.get("intent", "chat")
+    logger.debug("工作流选择: intent=%s", intent)
     if intent == "publish":
         return "publish_workflow"
     if intent == "search":

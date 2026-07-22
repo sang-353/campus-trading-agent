@@ -1,38 +1,45 @@
-<template>
-  <div id="agent-app">
-    <h1>Campus Trading Agent</h1>
-    <p>V1 开发中 — Agent 对话界面将在此处构建</p>
-  </div>
-</template>
+ <template>
+   <TokenBar v-if="!token" @verified="handleVerified" />
+   <ChatPanel v-else :token="token" />
+ </template>
 
-<script setup>
-// V1 开发占位
-</script>
+ <script setup>
+ import { ref, onMounted } from 'vue'
+ import TokenBar from './components/TokenBar.vue'
+ import ChatPanel from './components/ChatPanel.vue'
+
+ const token = ref('')
+
+ function handleVerified(t) {
+   localStorage.setItem('agent_token', t)
+   token.value = t
+ }
+
+ onMounted(() => {
+   const saved = localStorage.getItem('agent_token')
+   if (saved) token.value = saved
+ })
+ </script>
 
 <style>
-* {
+*,
+*::before,
+*::after {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
 }
 
-#agent-app {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  font-family: system-ui, -apple-system, sans-serif;
-  color: #333;
-  background: #f5f5f5;
+html, body {
+  height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  color: #1f2937;
+  background: #f9fafb;
+  -webkit-font-smoothing: antialiased;
 }
 
-h1 {
-  font-size: 2rem;
-  margin-bottom: 0.5rem;
-}
-
-p {
-  color: #666;
+#app {
+  height: 100%;
 }
 </style>

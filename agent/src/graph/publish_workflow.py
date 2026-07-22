@@ -9,9 +9,11 @@ from src.graph.llm import get_llm
 from src.tools.vision import analyze_image
 from src.tools.goods import search_similar_goods, get_categories, publish_goods
 from src.graph.utils import _get_user_messages
+import logging
+
+logger = logging.getLogger(__name__)
 
 PUBLISH_PROMPT = """你是校园淘淘平台的商品发布助手。根据以下信息生成商品发布草稿。
-
 要求：
 - name: 简洁标题，突出品牌/型号/成色
 - desc: 详细描述（成色、使用情况、配件、购买时间等）
@@ -34,21 +36,26 @@ async def analyze_images_node(state: AgentState) -> dict:
     if not images:
         return {}
 
+    logger.info("开始图片分析, count=%d", len(images))
+
     results = []
     for img in images:
         result = await analyze_image.ainvoke({"image_base64": img})
         results.append(result)
+    logger.info("图片分析完成, 识别结果: %s", [{k: v for k, v in r.items() if v} for r in results])
 
     return {"publish_analysis": {"images": results}}
 
 
 async def search_reference_node(state: AgentState) -> dict:
     """Step 2: 查分类 + 搜同类商品作为参考。"""
+    logger.info("开始查询分类和同类商品参考")
     # 提取所有用户消息，拼成完整描述
     user_msg = _get_user_messages(state)
 
     categories = await get_categories.ainvoke({})
     similar = await search_similar_goods.ainvoke({"keyword": user_msg[:80]})
+    logger.info("分类数=%d, 同类商品参考数=%d", len(categories), len(similar))
 
     prev = state.get("publish_analysis") or {}
     prev["categories"] = categories
@@ -58,6 +65,7 @@ async def search_reference_node(state: AgentState) -> dict:
 
 def generate_draft_node(state: AgentState) -> dict:
     """Step 3: LLM 综合所有信息生成发布草稿。"""
+    logger.info("开始生成发布草稿")
     llm = get_llm(streaming=False)
     analysis = state.get("publish_analysis", {})
 
@@ -66,6 +74,8 @@ def generate_draft_node(state: AgentState) -> dict:
 
     prompt = (
         f"{PUBLISH_PROMPT}\n\n"
+        f"## 注意\n以下用户描述可能含有多轮对话历史，"
+        f"请只根据**最新一轮关于发布商品的描述**生成草稿，忽略之前的搜索或其他无关对话。\n\n"
         f"## 用户描述\n{user_msg}\n\n"
         f"## 图片分析\n{json.dumps(analysis.get('images', []), ensure_ascii=False, indent=2)}\n\n"
         f"## 可用分类\n{json.dumps(analysis.get('categories', []), ensure_ascii=False, indent=2)}\n\n"
@@ -83,13 +93,14 @@ def generate_draft_node(state: AgentState) -> dict:
     try:
         draft = json.loads(content)
     except json.JSONDecodeError:
-        print("JSON 解析失败，返回空草稿。内容：", content)
+        logger.error("草稿 JSON 解析失败。LLM 原始输出前200字: %s", content[:200])
         draft = {
             "name": "", "desc": "", "remark": "", "price": 0,
             "category_name": "", "exchange_addr": "校内", "purpose": "",
         }
 
     # 发送草稿预览消息
+    logger.info("草稿生成完成: name=%s price=%s", draft.get("name"), draft.get("price"))
     preview = (
         f"📋 **商品发布草稿**\n\n"
         f"**标题**：{draft.get('name', '')}\n"
@@ -109,6 +120,7 @@ def generate_draft_node(state: AgentState) -> dict:
 
 def confirm_node(state: AgentState) -> dict:
     """Step 4: 暂停等待用户确认，支持字段修改。"""
+    logger.info("发布草稿等待用户确认")
     draft = state.get("publish_draft", {})
 
     user_decision = interrupt({
@@ -118,6 +130,7 @@ def confirm_node(state: AgentState) -> dict:
 
     if isinstance(user_decision, dict):
         confirmed = user_decision.get("confirmed", False)
+        logger.info("用户确认结果: confirmed=%s modified_fields=%s", confirmed, user_decision.get("modified_fields", {}))
         if confirmed and user_decision.get("modified_fields"):
             draft.update(user_decision["modified_fields"])
         return {"publish_confirmed": confirmed, "publish_draft": draft}
@@ -127,6 +140,7 @@ def confirm_node(state: AgentState) -> dict:
 
 async def execute_publish_node(state: AgentState) -> dict:
     """Step 5: 调 Java 接口完成发布。"""
+    logger.info("开始执行商品发布")
     draft = state["publish_draft"]
     user_id = state["user_id"]
 
@@ -144,12 +158,14 @@ async def execute_publish_node(state: AgentState) -> dict:
     })
 
     goods_id = result.get("goodsId") if isinstance(result, dict) else None
+    logger.info("商品发布完成 goodsId=%s", goods_id)
     msg = f"✅ 商品已成功发布！商品ID：{goods_id}" if goods_id else "✅ 商品已成功发布！"
 
     return {"messages": [AIMessage(content=msg)], "final_response": msg}
 
 
 def cancel_publish_node(state: AgentState) -> dict:
+    logger.info("用户取消发布")
     msg = "已取消发布。如需重新发布，请再次描述商品。"
     return {"messages": [AIMessage(content=msg)], "final_response": msg}
 

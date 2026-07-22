@@ -1,6 +1,7 @@
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
 from langchain_core.messages import SystemMessage
+import logging
 
 from src.graph.state import AgentState
 from src.graph.llm import get_llm
@@ -8,6 +9,8 @@ from src.graph.router import route_intent, select_workflow
 from src.graph.publish_workflow import publish_workflow
 from src.graph.search_workflow import search_workflow
 from src.graph.assist_workflow import assist_workflow
+
+logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """你是校园淘淘（Campus Trading）的智能助手。
 你可以帮助用户：
@@ -51,3 +54,4 @@ main_graph.add_edge("assist_workflow", END)
 main_graph.add_edge("reply", END)
 
 compiled_graph = main_graph.compile(checkpointer=memory)
+logger.info("主图编译完成，已注册 5 个节点: route_intent, publish_workflow, search_workflow, assist_workflow, reply")

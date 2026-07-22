@@ -6,9 +6,13 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from src.graph.state import AgentState
 from src.graph.llm import get_llm
 from src.tools.goods import search_similar_goods
+from src.tools.goods import get_categories
 from src.graph.utils import _get_user_messages
+import logging
 
-SEARCH_CRITERIA_PROMPT = """你是校园淘淘的商品搜索助手。从用户消息中提取结构化搜索条件，返回 JSON：
+logger = logging.getLogger(__name__)
+
+SEARCH_CRITERIA_PROMPT = """你是校园淘淘的商品搜索助手。用户可能通过多轮对话逐步补充搜索条件——你需要综合全部历史消息来理解用户意图，但只提取**最新一轮商品搜索**的条件（历史中可能聊过多个不同商品，忽略前面那些，只看最近的那个）。从最近的商品搜索相关消息中提取结构化条件，返回 JSON：
 
 {
   "keyword": "核心搜索词（必填）",
@@ -25,13 +29,13 @@ SEARCH_CRITERIA_PROMPT = """你是校园淘淘的商品搜索助手。从用户�
 ```"""
 
 RERANK_PROMPT = """你是校园淘淘的推荐助手。根据用户搜索意图对商品列表排序，并为每件商品生成一句简短推荐理由。
-
 用户搜索意图：{intent}
 
 商品列表（JSON 数组）：
 {results}
 
 要求：
+0. 用户搜索意图可能包含多轮对话历史——请以**最新一轮**的搜索意图为准进行排序，忽略更早的不相关对话
 1. 按与用户意图的匹配度重新排序
 2. 每件商品添加 "reason" 字段，一句话说明推荐原因（如"价格最低"、"同型号成色最好"、"性价比高"）
 3. 保留原商品所有字段，仅添加 "reason" 和重新排列顺序
@@ -59,6 +63,7 @@ def _extract_json(content: str) -> dict | list | None:
 
 def extract_criteria_node(state: AgentState) -> dict:
     """Step 1: LLM 从用户消息提取结构化搜索条件。"""
+    logger.info("开始提取搜索条件")
     llm = get_llm(streaming=False)
     user_msg = _get_user_messages(state)
 
@@ -69,6 +74,7 @@ def extract_criteria_node(state: AgentState) -> dict:
 
     criteria = _extract_json(resp.content.strip())
     if criteria is None or not isinstance(criteria, dict):
+        logger.warning("搜索条件 JSON 提取失败，使用降级策略 keyword=%s", user_msg[:80])
         # 降级：直接用原始消息做关键词搜索
         criteria = {
             "keyword": user_msg[:80],
@@ -79,21 +85,36 @@ def extract_criteria_node(state: AgentState) -> dict:
             "sort_by": "price_asc",
         }
 
+    logger.info("搜索条件: %s", {k: v for k, v in criteria.items() if v})
+
     return {"search_criteria": criteria}
 
 
 async def multi_search_node(state: AgentState) -> dict:
     """Step 2: 关键词搜索 + 推荐补充。"""
+    logger.info("开始多策略搜索")
     criteria = state.get("search_criteria", {})
     keyword = criteria.get("keyword", "")
     category = criteria.get("category")
     min_price = criteria.get("min_price")
     max_price = criteria.get("max_price")
 
+    # 将 LLM 提取的分类名称映射为分类 ID
+    category_id: int | None = None
+    if category and isinstance(category, str):
+        categories = await get_categories.ainvoke({})
+        for cat in (categories if isinstance(categories, list) else []):
+            if str(cat.get("categoryName", "")).strip() == category.strip():
+                category_id = cat.get("categoryId")
+                logger.info("分类映射: "%s" → id=%s", category, category_id)
+                break
+        if category_id is None:
+            logger.warning("未找到匹配的分类: %s", category)
+
     # 主搜索：关键词 + 过滤条件
     search_result = await search_similar_goods.ainvoke({
         "keyword": keyword,
-        "category_id": category,
+        "category_id": category_id,
         "min_price": min_price,
         "max_price": max_price,
     })
@@ -102,6 +123,8 @@ async def multi_search_node(state: AgentState) -> dict:
 
     all_results = list(search_result)
 
+    logger.info("搜索完成, 原始结果数=%d", len(all_results))
+
     return {
         "search_results": all_results,
     }
@@ -109,8 +132,10 @@ async def multi_search_node(state: AgentState) -> dict:
 
 def merge_dedup_node(state: AgentState) -> dict:
     """Step 3: 按 goodsId 去重，同名商品保留价格更低的。"""
+    logger.info("开始合并去重")
     results = state.get("search_results", [])
     if not results:
+        logger.info("无搜索结果，返回空")
         return {"search_results": []}
 
     # 按 goodsId 分组，同名取最低价
@@ -126,18 +151,22 @@ def merge_dedup_node(state: AgentState) -> dict:
 
     # 无结果时直接返回
     if not deduped:
+        logger.info("去重后无结果")
         return {
             "search_results": [],
             "messages": [AIMessage(content="😔 没有找到匹配的商品，试试换个关键词或放宽条件？")],
         }
-
+    logger.info("去重完成: 去重前=%d 去重后=%d", len(results), len(deduped))
     return {"search_results": deduped}
+
 
 
 def rerank_node(state: AgentState) -> dict:
     """Step 4: LLM 重排序 + 生成推荐理由。"""
     results = state.get("search_results", [])
+    logger.info("开始 LLM 重排序, 商品数=%d", len(results))
     if not results:
+        logger.info("无商品，跳过重排序")
         return {}
 
     llm = get_llm(streaming=False)
@@ -164,6 +193,7 @@ def rerank_node(state: AgentState) -> dict:
     reranked = _extract_json(resp.content.strip())
 
     if reranked is None or not isinstance(reranked, list):
+        logger.warning("重排序 JSON 提取失败，使用原始顺序")
         reranked = slim_results
         for r in reranked:
             r.setdefault("reason", "")

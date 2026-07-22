@@ -4,6 +4,9 @@ from langchain_core.tools import tool
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from src.config import settings
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 VISION_SYSTEM_PROMPT = """你是一个商品图片分析助手。分析商品图片，提取以下信息并返回 JSON：
@@ -49,6 +52,7 @@ async def analyze_image(image_base64: str) -> dict:
     vision_llm = _get_vision_llm()
 
     if vision_llm is None:
+        logger.info("Vision LLM 未配置 (vision_api_key 为空)，使用 Mock 降级")
         return {
             "category": "", "brand": "", "model": "",
             "condition": "", "accessories": "", "specs": "",
@@ -72,4 +76,5 @@ async def analyze_image(image_base64: str) -> dict:
     try:
         return json.loads(content)
     except json.JSONDecodeError:
+        logger.warning("Vision LLM 返回非 JSON 内容，返回原始文本。前100字: %s", content[:100])
         return {"_raw": content}

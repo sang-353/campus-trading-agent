@@ -2,6 +2,8 @@
 
 from pydantic_settings import BaseSettings
 from pathlib import Path
+import logging
+import sys
 
 class Settings(BaseSettings):
     # 通用LLM（对话 / 路由 / 草稿生成）
@@ -27,3 +29,21 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def setup_logging(level: int = logging.INFO):
+    """统一日志配置，所有模块通过 logging.getLogger(__name__) 获取 logger。"""
+    fmt = logging.Formatter(
+        fmt="%(asctime)s [%(levelname)-5s] [%(name)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(fmt)
+    root = logging.getLogger()
+    root.setLevel(level)
+    root.handlers.clear()
+    root.addHandler(handler)
+
+    # 抑制第三方库 DEBUG 噪音
+    for name in ("httpx", "httpcore", "urllib3", "openai", "asyncio"):
+        logging.getLogger(name).setLevel(logging.WARNING)

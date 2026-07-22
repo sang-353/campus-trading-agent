@@ -1,6 +1,9 @@
 """商品相关 Tool：搜索同类商品、获取分类、发布商品"""
 from langchain_core.tools import tool
 from src.tools.client import internal_get, internal_post
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 @tool
@@ -31,7 +34,9 @@ async def search_similar_goods(
 
     data = await internal_get("/internal/goods/search", params=params)
     if isinstance(data, dict) and "records" in data:
+        logger.info("搜索商品 keyword=%s, 返回 %d 条", keyword, len(data["records"]))
         return data["records"]
+    logger.info("搜索商品 keyword=%s, 返回 %d 条", keyword, len(data) if isinstance(data, list) else 0)
     return data if isinstance(data, list) else []
 
 
@@ -39,6 +44,7 @@ async def search_similar_goods(
 async def get_categories() -> list[dict]:
     """获取平台全部商品分类列表。"""
     data = await internal_get("/internal/categories")
+    logger.info("获取分类列表, 返回 %d 个", len(data) if isinstance(data, list) else 0)
     return data if isinstance(data, list) else []
 
 
@@ -84,4 +90,5 @@ async def publish_goods(
         "categoryName": category_name,
         "draftId": draft_id,
     }
+    logger.info("发布商品 name=%s price=%s user=%s", name, price, user_id)
     return await internal_post("/internal/goods", body)

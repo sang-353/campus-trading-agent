@@ -6,7 +6,10 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from src.graph.state import AgentState
 from src.graph.llm import get_llm
 from src.tools.user import get_my_goods, get_my_favorites, get_my_trades, get_user_info
-from src.graph.utils import _get_user_messages
+from src.graph.utils import _get_user_messages, _get_last_user_message
+import logging
+
+logger = logging.getLogger(__name__)
 
 # ─── 平台规则摘要（嵌入 System Prompt）───────────────────
 
@@ -68,6 +71,7 @@ TOOL_SELECTION_PROMPT = """根据用户消息选择需要调用的工具，只�
 
 def classify_assist_node(state: AgentState) -> dict:
     """LLM 分类用户意图：rule / data / mixed。"""
+    logger.info("开始助手意图分类")
     llm = get_llm(streaming=False)
     user_msg = str(state["messages"][-1].content)
 
@@ -76,6 +80,7 @@ def classify_assist_node(state: AgentState) -> dict:
         HumanMessage(content=user_msg),
     ])
     topic = resp.content.strip().lower()
+    logger.info("助手分类: "%s" → %s", user_msg[:50], topic)
     if topic not in ("rule", "data", "mixed"):
         topic = "rule"
 
@@ -85,11 +90,13 @@ def classify_assist_node(state: AgentState) -> dict:
 async def execute_assist_node(state: AgentState) -> dict:
     """根据分类执行：规则咨询走 LLM，数据查询走 Tool。"""
     topic = state.get("assist_topic", "rule")
+    logger.info("执行助手操作, topic=%s", topic)
     user_id = state["user_id"]
-    user_msg = _get_user_messages(state)
+    user_msg = _get_last_user_message(state)
 
     if topic == "rule":
         # 纯规则咨询：LLM 直接基于规则摘要回答
+        logger.info("规则咨询，直接 LLM 回答")
         llm = get_llm()
         messages = [
             SystemMessage(content=RULES_SUMMARY),
@@ -102,6 +109,7 @@ async def execute_assist_node(state: AgentState) -> dict:
         }
 
     # data 或 mixed：先判断需要哪个 Tool
+    logger.info("数据查询/混合模式，选择工具")
     llm_no_stream = get_llm(streaming=False)
     tool_resp = llm_no_stream.invoke([
         SystemMessage(content=TOOL_SELECTION_PROMPT),
@@ -109,16 +117,22 @@ async def execute_assist_node(state: AgentState) -> dict:
     ])
     tool_choice = tool_resp.content.strip().lower()
 
+    logger.info("工具选择: %s", tool_choice)
+
     if tool_choice == "favorites":
+        logger.info("查询收藏列表 user=%s", user_id)
         data = await get_my_favorites.ainvoke({"user_id": user_id})
         data_label = "收藏的商品"
     elif tool_choice == "trades":
+        logger.info("查询交易记录 user=%s", user_id)
         data = await get_my_trades.ainvoke({"user_id": user_id})
         data_label = "交易记录"
     elif tool_choice == "info":
+        logger.info("查询用户信息 user=%s", user_id)
         data = await get_user_info.ainvoke({"user_id": user_id})
         data_label = "账户信息"
     else:
+        logger.info("查询商品列表 user=%s", user_id)
         data = await get_my_goods.ainvoke({"user_id": user_id})
         data_label = "发布的商品"
 

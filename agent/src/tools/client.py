@@ -1,9 +1,12 @@
 """Java Backend HTTP 客户端 — 统一封装 Internal API 调用"""
 import httpx
 from src.config import settings
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Mock 模式开关：Java Backend 未启动时设为 True，返回模拟数据
-MOCK_MODE = True
+MOCK_MODE = False
 
 
 _client: httpx.AsyncClient | None = None
@@ -18,6 +21,7 @@ def get_client() -> httpx.AsyncClient:
 async def startup_client():
     global _client
     if MOCK_MODE:
+        logger.info("Mock 模式已启用，跳过 HTTP Client 初始化")
         return
     _client = httpx.AsyncClient(
         timeout=10.0,
@@ -26,6 +30,7 @@ async def startup_client():
             "Content-Type": "application/json",
         },
     )
+    logger.info("HTTP Client 初始化完成, base_url=%s", settings.java_backend_url)
 
 
 async def shutdown_client():
@@ -33,6 +38,7 @@ async def shutdown_client():
     if _client is not None:
         await _client.aclose()
         _client = None
+    logger.info("HTTP Client 已关闭")
 
 
 def _build_url(path: str) -> str:
@@ -42,12 +48,16 @@ def _build_url(path: str) -> str:
 async def internal_get(path: str, params: dict | None = None) -> dict:
     """GET Internal API，返回 Result.data 字段"""
     if MOCK_MODE:
+        logger.debug("Mock GET %s params=%s", path, params)
         return _mock_get(path, params)
     client = get_client()
+    logger.debug("GET %s params=%s", path, params)
     resp = await client.get(_build_url(path), params=params)
+    logger.info("GET %s → %d", path, resp.status_code)
     resp.raise_for_status()
     result = resp.json()
     if result.get("code") != 200:
+        logger.error("Java API 返回错误 [%s]: code=%s msg=%s", path, result.get("code"), result.get("msg"))
         raise RuntimeError(f"Java API 错误 [{path}]: {result.get('msg')}")
     return result.get("data", {})
 
@@ -55,12 +65,16 @@ async def internal_get(path: str, params: dict | None = None) -> dict:
 async def internal_post(path: str, body: dict) -> dict:
     """POST Internal API，返回 Result.data 字段"""
     if MOCK_MODE:
+        logger.debug("Mock POST %s body_keys=%s", path, list(body.keys()))
         return _mock_post(path, body)
     client = get_client()
+    logger.debug("POST %s", path)
     resp = await client.post(_build_url(path), json=body)
+    logger.info("POST %s → %d", path, resp.status_code)
     resp.raise_for_status()
     result = resp.json()
     if result.get("code") != 200:
+        logger.error("Java API 返回错误 [%s]: code=%s msg=%s", path, result.get("code"), result.get("msg"))
         raise RuntimeError(f"Java API 错误 [{path}]: {result.get('msg')}")
     return result.get("data", {})
 
