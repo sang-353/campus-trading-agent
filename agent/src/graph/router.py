@@ -38,5 +38,8 @@ def select_workflow(state: AgentState) -> str:
     intent = state.get("intent", "chat")
     if intent == "publish":
         return "publish_workflow"
-    # 阶段四实现 search / assist 后再补
+    if intent == "search":
+        return "search_workflow"
+    if intent == "assist":
+        return "assist_workflow"
     return "reply"

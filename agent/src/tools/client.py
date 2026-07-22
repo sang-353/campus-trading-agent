@@ -88,10 +88,50 @@ def _mock_get(path: str, params: dict | None = None) -> dict | list:
         }
 
     if "/internal/recommend" in path:
-        return {"records": [], "total": 0}
+        return {
+            "records": [
+                {"goodsId": 2001, "goodsName": "二手自行车 26寸", "price": 180, "categoryName": "娱乐用品"},
+                {"goodsId": 2002, "goodsName": "台灯 LED 护眼", "price": 35, "categoryName": "宿舍用品"},
+                {"goodsId": 2003, "goodsName": "经济学原理 曼昆 第8版", "price": 25, "categoryName": "学习用品"},
+            ],
+            "total": 3,
+        }
 
     if "/internal/user" in path:
-        return {"records": [], "total": 0}
+        if "favorites" in path:
+            return {
+                "records": [
+                    {"goodsId": 1001, "goodsName": "MacBook Pro 2022 M2 8G", "price": 5500, "categoryName": "学习用品", "status": "在售"},
+                    {"goodsId": 2001, "goodsName": "二手自行车 26寸", "price": 180, "categoryName": "娱乐用品", "status": "在售"},
+                ],
+                "total": 2,
+            }
+        if "trades" in path:
+            return {
+                "records": [
+                    {"tradeId": 5001, "goodsName": "iPad Air 4 64G", "price": 2800, "type": "sell", "status": "已完成", "tradeTime": "2026-07-15"},
+                    {"tradeId": 5002, "goodsName": "罗技鼠标 MX Master 3", "price": 150, "type": "buy", "status": "已完成", "tradeTime": "2026-07-10"},
+                ],
+                "total": 2,
+            }
+        if "info" in path:
+            return {
+                "userId": "mock_user_001",
+                "nickname": "校园小淘",
+                "creditScore": 95,
+                "verified": True,
+                "goodsCount": 5,
+                "tradeCount": 12,
+            }
+        # /internal/user/goods
+        return {
+            "records": [
+                {"goodsId": 3001, "goodsName": "iPhone 14 Pro 256G", "price": 4800, "categoryName": "电子产品", "status": "在售", "createTime": "2026-07-20"},
+                {"goodsId": 3002, "goodsName": "宿舍用小冰箱", "price": 200, "categoryName": "宿舍用品", "status": "在售", "createTime": "2026-07-18"},
+                {"goodsId": 3003, "goodsName": "高等数学 同济第七版", "price": 15, "categoryName": "学习用品", "status": "已售", "createTime": "2026-07-12"},
+            ],
+            "total": 3,
+        }
 
     return {}
 

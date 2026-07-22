@@ -8,7 +8,7 @@ from src.graph.state import AgentState
 from src.graph.llm import get_llm
 from src.tools.vision import analyze_image
 from src.tools.goods import search_similar_goods, get_categories, publish_goods
-
+from src.graph.utils import _get_user_messages
 
 PUBLISH_PROMPT = """你是校园淘淘平台的商品发布助手。根据以下信息生成商品发布草稿。
 
@@ -25,13 +25,6 @@ PUBLISH_PROMPT = """你是校园淘淘平台的商品发布助手。根据以下
 {"name": "...", "desc": "...", "remark": "...", "price": 0, "category_name": "...", "exchange_addr": "...", "purpose": "..."}
 ```"""
 
-def _get_user_messages(state: AgentState) -> str:
-    """提取对话中所有用户消息，拼接为完整描述。"""
-    user_messages = [
-        str(m.content) for m in state["messages"]
-        if isinstance(m, HumanMessage)
-    ]
-    return "\n".join(user_messages)
 
 # ─── 节点 ───────────────────────────────────────────────
 

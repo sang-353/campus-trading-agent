@@ -18,3 +18,11 @@ class AgentState(TypedDict):
     publish_analysis: NotRequired[dict]
     publish_draft: NotRequired[dict]
     publish_confirmed: NotRequired[bool]
+
+    # 搜索流程
+    search_criteria: NotRequired[dict]
+    search_results: NotRequired[list[dict]]
+    search_reranked: NotRequired[list[dict]]
+
+    # 助手流程
+    assist_topic: NotRequired[str]
