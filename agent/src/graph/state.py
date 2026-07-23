@@ -18,6 +18,8 @@ class AgentState(TypedDict):
     publish_analysis: NotRequired[dict]
     publish_draft: NotRequired[dict]
     publish_confirmed: NotRequired[bool]
+    publish_action: NotRequired[str]         # modify / confirm / cancel
+    publish_user_feedback: NotRequired[str]  # 用户补充的反馈文本
 
     # 搜索流程
     search_criteria: NotRequired[dict]

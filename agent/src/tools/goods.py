@@ -33,11 +33,12 @@ async def search_similar_goods(
         params["maxPrice"] = max_price
 
     data = await internal_get("/internal/goods/search", params=params)
-    if isinstance(data, dict) and "records" in data:
-        logger.info("搜索商品 keyword=%s, 返回 %d 条", keyword, len(data["records"]))
-        return data["records"]
-    logger.info("搜索商品 keyword=%s, 返回 %d 条", keyword, len(data) if isinstance(data, list) else 0)
-    return data if isinstance(data, list) else []
+    if isinstance(data, dict):
+        items = data.get("list", [])
+        logger.info("搜索商品 keyword=%s, 返回 %d 条", keyword, len(items))
+        return items
+    logger.warning("搜索响应 data 非 dict, type=%s", type(data).__name__)
+    return []
 
 
 @tool

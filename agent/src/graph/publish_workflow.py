@@ -8,7 +8,7 @@ from src.graph.state import AgentState
 from src.graph.llm import get_llm
 from src.tools.vision import analyze_image
 from src.tools.goods import search_similar_goods, get_categories, publish_goods
-from src.graph.utils import _get_user_messages
+from src.graph.utils import _get_recent_user_messages
 import logging
 
 logger = logging.getLogger(__name__)
@@ -50,8 +50,7 @@ async def analyze_images_node(state: AgentState) -> dict:
 async def search_reference_node(state: AgentState) -> dict:
     """Step 2: 查分类 + 搜同类商品作为参考。"""
     logger.info("开始查询分类和同类商品参考")
-    # 提取所有用户消息，拼成完整描述
-    user_msg = _get_user_messages(state)
+    user_msg = _get_recent_user_messages(state, limit=10)
 
     categories = await get_categories.ainvoke({})
     similar = await search_similar_goods.ainvoke({"keyword": user_msg[:80]})
@@ -64,27 +63,42 @@ async def search_reference_node(state: AgentState) -> dict:
 
 
 def generate_draft_node(state: AgentState) -> dict:
-    """Step 3: LLM 综合所有信息生成发布草稿。"""
+    """Step 3: LLM 综合所有信息生成/更新发布草稿。"""
     logger.info("开始生成发布草稿")
     llm = get_llm(streaming=False)
     analysis = state.get("publish_analysis", {})
 
-    # 提取所有用户消息
-    user_msg = _get_user_messages(state)
+    user_msg = _get_recent_user_messages(state, limit=10)
+    existing_draft = state.get("publish_draft", {})
+    is_modify = state.get("publish_action") == "modify"
 
-    prompt = (
-        f"{PUBLISH_PROMPT}\n\n"
-        f"## 注意\n以下用户描述可能含有多轮对话历史，"
-        f"请只根据**最新一轮关于发布商品的描述**生成草稿，忽略之前的搜索或其他无关对话。\n\n"
-        f"## 用户描述\n{user_msg}\n\n"
-        f"## 图片分析\n{json.dumps(analysis.get('images', []), ensure_ascii=False, indent=2)}\n\n"
-        f"## 可用分类\n{json.dumps(analysis.get('categories', []), ensure_ascii=False, indent=2)}\n\n"
-        f"## 同类参考\n{json.dumps(analysis.get('similar_goods', []), ensure_ascii=False, indent=2)}"
-    )
+    if is_modify:
+        # 修改模式：基于已有草稿 + 用户反馈来更新
+        feedback = state.get("publish_user_feedback", "")
+        prompt = (
+            f"{PUBLISH_PROMPT}\n\n"
+            f"## 当前草稿\n{json.dumps(existing_draft, ensure_ascii=False, indent=2)}\n\n"
+            f"## 用户修改意见\n{feedback}\n\n"
+            f"## 完整对话历史（参考）\n{user_msg}\n\n"
+            f"请在当前草稿基础上，根据用户的修改意见更新字段。"
+            f"未被提到的字段保持不变。只返回完整 JSON。\n\n"
+            f"## 可用分类\n{json.dumps(analysis.get('categories', []), ensure_ascii=False, indent=2)}\n\n"
+            f"## 同类参考\n{json.dumps(analysis.get('similar_goods', []), ensure_ascii=False, indent=2)}"
+        )
+    else:
+        # 首次生成模式
+        prompt = (
+            f"{PUBLISH_PROMPT}\n\n"
+            f"## 注意\n以下用户描述可能含有多轮对话历史，"
+            f"请综合**所有相关消息**提取商品信息来生成草稿。\n\n"
+            f"## 用户描述\n{user_msg}\n\n"
+            f"## 图片分析\n{json.dumps(analysis.get('images', []), ensure_ascii=False, indent=2)}\n\n"
+            f"## 可用分类\n{json.dumps(analysis.get('categories', []), ensure_ascii=False, indent=2)}\n\n"
+            f"## 同类参考\n{json.dumps(analysis.get('similar_goods', []), ensure_ascii=False, indent=2)}"
+        )
 
     resp = llm.invoke([HumanMessage(content=prompt)])
     content = resp.content.strip()
-    # 提取 JSON
     for marker in ("```json", "```"):
         if marker in content:
             content = content.split(marker, 1)[1].split("```", 1)[0].strip()
@@ -94,12 +108,11 @@ def generate_draft_node(state: AgentState) -> dict:
         draft = json.loads(content)
     except json.JSONDecodeError:
         logger.error("草稿 JSON 解析失败。LLM 原始输出前200字: %s", content[:200])
-        draft = {
+        draft = existing_draft if is_modify else {
             "name": "", "desc": "", "remark": "", "price": 0,
             "category_name": "", "exchange_addr": "校内", "purpose": "",
         }
 
-    # 发送草稿预览消息
     logger.info("草稿生成完成: name=%s price=%s", draft.get("name"), draft.get("price"))
     preview = (
         f"📋 **商品发布草稿**\n\n"
@@ -115,26 +128,47 @@ def generate_draft_node(state: AgentState) -> dict:
     return {
         "publish_draft": draft,
         "messages": [AIMessage(content=preview)],
+        "publish_action": "",  # 重置 action
     }
 
 
 def confirm_node(state: AgentState) -> dict:
-    """Step 4: 暂停等待用户确认，支持字段修改。"""
-    logger.info("发布草稿等待用户确认")
+    """Step 4: 暂停等待用户确认/修改/取消。"""
     draft = state.get("publish_draft", {})
+    logger.info("发布草稿等待用户确认")
 
     user_decision = interrupt({
         "type": "confirm_draft",
         "draft": draft,
     })
 
-    if isinstance(user_decision, dict):
+    if not isinstance(user_decision, dict):
+        return {"publish_confirmed": False}
+
+    # ── 三路分发 ──
+    action = user_decision.get("action", "confirm")
+
+    if action == "modify":
+        # 用户通过 /chat 补充了信息 → 记录反馈，循环回 generate_draft
+        feedback = user_decision.get("feedback", "")
+        logger.info("用户修改草稿, feedback=%s", feedback[:80])
+        return {
+            "publish_action": "modify",
+            "publish_user_feedback": feedback,
+        }
+
+    if action == "confirm":
         confirmed = user_decision.get("confirmed", False)
-        logger.info("用户确认结果: confirmed=%s modified_fields=%s", confirmed, user_decision.get("modified_fields", {}))
+        logger.info("用户确认结果: confirmed=%s modified_fields=%s",
+                     confirmed, user_decision.get("modified_fields", {}))
         if confirmed and user_decision.get("modified_fields"):
             draft.update(user_decision["modified_fields"])
-        return {"publish_confirmed": confirmed, "publish_draft": draft}
+        return {
+            "publish_confirmed": confirmed,
+            "publish_draft": draft,
+        }
 
+    # action == "cancel" 或未知
     return {"publish_confirmed": False}
 
 
@@ -161,17 +195,45 @@ async def execute_publish_node(state: AgentState) -> dict:
     logger.info("商品发布完成 goodsId=%s", goods_id)
     msg = f"✅ 商品已成功发布！商品ID：{goods_id}" if goods_id else "✅ 商品已成功发布！"
 
-    return {"messages": [AIMessage(content=msg)], "final_response": msg}
+    return {
+        "messages": [AIMessage(content=msg)],
+        "final_response": msg,
+        "publish_images": [],
+        "publish_analysis": {},
+        "publish_draft": {},
+        "publish_confirmed": False,
+        "publish_action": "",
+        "publish_user_feedback": "",
+    }
 
 
 def cancel_publish_node(state: AgentState) -> dict:
     logger.info("用户取消发布")
     msg = "已取消发布。如需重新发布，请再次描述商品。"
-    return {"messages": [AIMessage(content=msg)], "final_response": msg}
+    return {
+        "messages": [AIMessage(content=msg)],
+        "final_response": msg,
+        "publish_images": [],
+        "publish_analysis": {},
+        "publish_draft": {},
+        "publish_confirmed": False,
+        "publish_action": "",
+        "publish_user_feedback": "",
+    }
 
 
 def route_after_confirm(state: AgentState) -> str:
-    return "execute_publish" if state.get("publish_confirmed") else "cancel_publish"
+    """确认节点后的路由：modify → 重新生成草稿，confirm → 发布，cancel → 取消。"""
+    action = state.get("publish_action", "")
+    if action == "modify":
+        # 如果有新上传的图片，先回到 analyze_images 分析
+        if state.get("publish_images"):
+            return "analyze_images"
+        # 无新图片，只刷新参考数据（同类商品 + 分类）
+        return "search_reference"
+    if state.get("publish_confirmed"):
+        return "execute_publish"
+    return "cancel_publish"
 
 
 # ─── 构建子图 ───────────────────────────────────────────
@@ -191,6 +253,8 @@ def build_publish_workflow() -> StateGraph:
     wf.add_edge("search_reference", "generate_draft")
     wf.add_edge("generate_draft", "confirm")
     wf.add_conditional_edges("confirm", route_after_confirm, {
+        "analyze_images": "analyze_images",
+        "search_reference": "search_reference",
         "execute_publish": "execute_publish",
         "cancel_publish": "cancel_publish",
     })

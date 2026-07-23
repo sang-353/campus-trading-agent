@@ -49,3 +49,6 @@ def select_workflow(state: AgentState) -> str:
     if intent == "assist":
         return "assist_workflow"
     return "reply"
+
+# TODO: 不同 workflow 之间，前一个 workflow 的专用状态字段（publish_*, search_*）
+# 仍残留在 state 中。后续可在 main_graph 中添加意图切换清理节点，统一重置冗余字段。

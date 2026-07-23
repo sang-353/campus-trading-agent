@@ -6,7 +6,7 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from src.graph.state import AgentState
 from src.graph.llm import get_llm
 from src.tools.user import get_my_goods, get_my_favorites, get_my_trades, get_user_info
-from src.graph.utils import _get_user_messages, _get_last_user_message
+from src.graph.utils import _get_last_user_message
 import logging
 
 logger = logging.getLogger(__name__)

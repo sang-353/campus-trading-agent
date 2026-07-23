@@ -56,6 +56,7 @@ async def internal_get(path: str, params: dict | None = None) -> dict:
     logger.info("GET %s → %d", path, resp.status_code)
     resp.raise_for_status()
     result = resp.json()
+    logger.debug("GET %s response keys: %s, data type: %s", path, list(result.keys()), type(result.get("data")).__name__)
     if result.get("code") != 200:
         logger.error("Java API 返回错误 [%s]: code=%s msg=%s", path, result.get("code"), result.get("msg"))
         raise RuntimeError(f"Java API 错误 [{path}]: {result.get('msg')}")
@@ -93,58 +94,62 @@ def _mock_get(path: str, params: dict | None = None) -> dict | list:
 
     if "/internal/goods/search" in path:
         return {
-            "records": [
-                {"goodsId": 1001, "goodsName": "MacBook Pro 2022 M2 8G", "price": 5500, "categoryName": "学习用品"},
-                {"goodsId": 1002, "goodsName": "MacBook Air 2024 M3 8G", "price": 6800, "categoryName": "学习用品"},
-                {"goodsId": 1003, "goodsName": "ThinkPad X1 Carbon", "price": 4200, "categoryName": "学习用品"},
-            ],
             "total": 3,
+            "pages": 1,
+            "list": [
+                {"id": 1001, "name": "MacBook Pro 2022 M2 8G", "remark": "九成新，配件齐全", "price": 5500, "imgUrl": "", "publishTime": "2026-07-20", "publisherName": "张三", "publisherId": "user_001"},
+                {"id": 1002, "name": "MacBook Air 2024 M3 8G", "remark": "几乎全新", "price": 6800, "imgUrl": "", "publishTime": "2026-07-21", "publisherName": "李四", "publisherId": "user_002"},
+                {"id": 1003, "name": "ThinkPad X1 Carbon", "remark": "正常使用痕迹", "price": 4200, "imgUrl": "", "publishTime": "2026-07-19", "publisherName": "王五", "publisherId": "user_003"},
+            ],
         }
 
     if "/internal/recommend" in path:
         return {
-            "records": [
-                {"goodsId": 2001, "goodsName": "二手自行车 26寸", "price": 180, "categoryName": "娱乐用品"},
-                {"goodsId": 2002, "goodsName": "台灯 LED 护眼", "price": 35, "categoryName": "宿舍用品"},
-                {"goodsId": 2003, "goodsName": "经济学原理 曼昆 第8版", "price": 25, "categoryName": "学习用品"},
-            ],
             "total": 3,
+            "pages": 1,
+            "list": [
+                {"id": 2001, "name": "二手自行车 26寸", "remark": "八成新，好骑", "price": 180, "imgUrl": "", "publishTime": "2026-07-15", "publisherName": "赵六", "publisherId": "user_006"},
+                {"id": 2002, "name": "台灯 LED 护眼", "remark": "几乎全新", "price": 35, "imgUrl": "", "publishTime": "2026-07-17", "publisherName": "孙七", "publisherId": "user_007"},
+                {"id": 2003, "name": "经济学原理 曼昆 第8版", "remark": "有少量笔记", "price": 25, "imgUrl": "", "publishTime": "2026-07-14", "publisherName": "周八", "publisherId": "user_008"},
+            ],
         }
 
     if "/internal/user" in path:
         if "favorites" in path:
             return {
-                "records": [
-                    {"goodsId": 1001, "goodsName": "MacBook Pro 2022 M2 8G", "price": 5500, "categoryName": "学习用品", "status": "在售"},
-                    {"goodsId": 2001, "goodsName": "二手自行车 26寸", "price": 180, "categoryName": "娱乐用品", "status": "在售"},
-                ],
                 "total": 2,
+                "pages": 1,
+                "list": [
+                    {"id": 1001, "name": "MacBook Pro 2022 M2 8G", "remark": "九成新", "price": 5500, "imgUrl": "", "publishTime": "2026-07-20", "publisherName": "张三", "publisherId": "user_001"},
+                    {"id": 2001, "name": "二手自行车 26寸", "remark": "八成新", "price": 180, "imgUrl": "", "publishTime": "2026-07-18", "publisherName": "赵六", "publisherId": "user_006"},
+                ],
             }
         if "trades" in path:
             return {
-                "records": [
-                    {"tradeId": 5001, "goodsName": "iPad Air 4 64G", "price": 2800, "type": "sell", "status": "已完成", "tradeTime": "2026-07-15"},
-                    {"tradeId": 5002, "goodsName": "罗技鼠标 MX Master 3", "price": 150, "type": "buy", "status": "已完成", "tradeTime": "2026-07-10"},
-                ],
                 "total": 2,
+                "list": [
+                    {"tradeId": 5001, "goodsId": 1001, "tradePrice": 2800, "tradePlace": "图书馆", "tradeTime": "2026-07-15", "role": "seller", "counterpartyId": "user_002", "counterpartyName": "李四", "goodsName": "iPad Air 4 64G", "imgUrl": ""},
+                    {"tradeId": 5002, "goodsId": 2001, "tradePrice": 150, "tradePlace": "食堂", "tradeTime": "2026-07-10", "role": "buyer", "counterpartyId": "user_005", "counterpartyName": "钱七", "goodsName": "罗技鼠标 MX Master 3", "imgUrl": ""},
+                ],
             }
         if "info" in path:
             return {
                 "userId": "mock_user_001",
-                "nickname": "校园小淘",
+                "userName": "校园小淘",
+                "avatar": "",
                 "creditScore": 95,
-                "verified": True,
-                "goodsCount": 5,
-                "tradeCount": 12,
+                "creditStar": 4.5,
+                "status": "正常",
             }
         # /internal/user/goods
         return {
-            "records": [
-                {"goodsId": 3001, "goodsName": "iPhone 14 Pro 256G", "price": 4800, "categoryName": "电子产品", "status": "在售", "createTime": "2026-07-20"},
-                {"goodsId": 3002, "goodsName": "宿舍用小冰箱", "price": 200, "categoryName": "宿舍用品", "status": "在售", "createTime": "2026-07-18"},
-                {"goodsId": 3003, "goodsName": "高等数学 同济第七版", "price": 15, "categoryName": "学习用品", "status": "已售", "createTime": "2026-07-12"},
-            ],
             "total": 3,
+            "pages": 1,
+            "list": [
+                {"id": 3001, "name": "iPhone 14 Pro 256G", "remark": "九成新，带原装充电器", "price": 4800, "imgUrl": "", "publishTime": "2026-07-20", "publisherName": "校园小淘", "publisherId": "mock_user_001", "goodsStatus": "在售"},
+                {"id": 3002, "name": "宿舍用小冰箱", "remark": "用了半年", "price": 200, "imgUrl": "", "publishTime": "2026-07-18", "publisherName": "校园小淘", "publisherId": "mock_user_001", "goodsStatus": "在售"},
+                {"id": 3003, "name": "高等数学 同济第七版", "remark": "有笔记", "price": 15, "imgUrl": "", "publishTime": "2026-07-12", "publisherName": "校园小淘", "publisherId": "mock_user_001", "goodsStatus": "已售"},
+            ],
         }
 
     return {}
