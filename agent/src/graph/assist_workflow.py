@@ -80,7 +80,7 @@ def classify_assist_node(state: AgentState) -> dict:
         HumanMessage(content=user_msg),
     ])
     topic = resp.content.strip().lower()
-    logger.info("助手分类: "%s" → %s", user_msg[:50], topic)
+    logger.info("助手分类: %s → %s", user_msg[:50], topic)
     if topic not in ("rule", "data", "mixed"):
         topic = "rule"
 

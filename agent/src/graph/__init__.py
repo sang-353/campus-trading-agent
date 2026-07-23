@@ -24,7 +24,8 @@ SYSTEM_PROMPT = """你是校园淘淘（Campus Trading）的智能助手。
 def reply_node(state: AgentState) -> dict:
     """通用聊天回复，兜底节点。"""
     llm = get_llm()
-    messages = [SystemMessage(content=SYSTEM_PROMPT)] + state["messages"]
+    recent = state["messages"][-10:]  # 只保留最近10条
+    messages = [SystemMessage(content=SYSTEM_PROMPT)] + recent
     response = llm.invoke(messages)
     return {"messages": [response]}
 

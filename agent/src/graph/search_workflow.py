@@ -102,11 +102,12 @@ async def multi_search_node(state: AgentState) -> dict:
     # 将 LLM 提取的分类名称映射为分类 ID
     category_id: int | None = None
     if category and isinstance(category, str):
+        logger.info("开始分类映射: %s", category)
         categories = await get_categories.ainvoke({})
         for cat in (categories if isinstance(categories, list) else []):
             if str(cat.get("categoryName", "")).strip() == category.strip():
                 category_id = cat.get("categoryId")
-                logger.info("分类映射: "%s" → id=%s", category, category_id)
+                logger.info("分类映射: %s → id=%s", category, category_id)
                 break
         if category_id is None:
             logger.warning("未找到匹配的分类: %s", category)
