@@ -8,7 +8,7 @@ from src.graph.state import AgentState
 from src.graph.llm import get_llm
 from src.tools.vision import analyze_image
 from src.tools.goods import search_similar_goods, get_categories, publish_goods
-from src.graph.utils import _get_recent_user_messages
+from src.graph.utils import _get_recent_user_messages, _get_last_user_message
 import logging
 
 logger = logging.getLogger(__name__)
@@ -50,10 +50,10 @@ async def analyze_images_node(state: AgentState) -> dict:
 async def search_reference_node(state: AgentState) -> dict:
     """Step 2: 查分类 + 搜同类商品作为参考。"""
     logger.info("开始查询分类和同类商品参考")
-    user_msg = _get_recent_user_messages(state, limit=10)
 
     categories = await get_categories.ainvoke({})
-    similar = await search_similar_goods.ainvoke({"keyword": user_msg[:80]})
+    keyword = _get_last_user_message(state)
+    similar = await search_similar_goods.ainvoke({"keyword": keyword[:80]})
     logger.info("分类数=%d, 同类商品参考数=%d", len(categories), len(similar))
 
     prev = state.get("publish_analysis") or {}
@@ -68,7 +68,7 @@ def generate_draft_node(state: AgentState) -> dict:
     llm = get_llm(streaming=False)
     analysis = state.get("publish_analysis", {})
 
-    user_msg = _get_recent_user_messages(state, limit=10)
+    user_msg = _get_recent_user_messages(state, limit=3)
     existing_draft = state.get("publish_draft", {})
     is_modify = state.get("publish_action") == "modify"
 
@@ -151,11 +151,15 @@ def confirm_node(state: AgentState) -> dict:
     if action == "modify":
         # 用户通过 /chat 补充了信息 → 记录反馈，循环回 generate_draft
         feedback = user_decision.get("feedback", "")
+        new_images = user_decision.get("new_images", [])
         logger.info("用户修改草稿, feedback=%s", feedback[:80])
-        return {
+        result = {
             "publish_action": "modify",
             "publish_user_feedback": feedback,
         }
+        if new_images:
+            result["publish_images"] = new_images
+        return result
 
     if action == "confirm":
         confirmed = user_decision.get("confirmed", False)

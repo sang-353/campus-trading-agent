@@ -98,13 +98,13 @@ async def _resume_chat(thread_id: str, message: str, images: list[str], config: 
     resume_data = {
         "action": "modify",
         "feedback": message,
+        "new_images": images or [],
     }
 
     command = Command(
         resume=resume_data,
         update={
             "messages": [HumanMessage(content=message)],
-            "publish_images": images or [],
         },
     )
 
